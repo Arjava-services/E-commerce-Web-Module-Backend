@@ -23,6 +23,16 @@ def slugify(text: str) -> str:
     text = re.sub(r'[^a-z0-9]+', '-', text)
     return text.strip('-')
 
+def to_iso(dt) -> Optional[str]:
+    if dt is None:
+        return None
+    if hasattr(dt, "isoformat"):
+        iso = dt.isoformat()
+        if getattr(dt, "tzinfo", None) is None:
+            iso += "Z"
+        return iso
+    return str(dt)
+
 def fetch_tags_for_modules(cur, module_ids: list) -> dict:
     if not module_ids:
         return {}
@@ -818,6 +828,8 @@ def get_module_detail(slug: str):
             cat_icon = module_item.pop("cat_icon", None)
             category_id = module_item.get("categoryId") or module_item.get("categoryid")
             dl_count = module_item.get("downloadCount") or module_item.get("downloadcount") or 0
+            created_at = module_item.get("createdAt") or module_item.get("createdat")
+            updated_at = module_item.get("updatedAt") or module_item.get("updatedat")
 
             category_obj = {
                 "id": str(cat_id) if cat_id else None,
@@ -971,12 +983,49 @@ def get_module_detail(slug: str):
                 "language": str(module_item.get("language") or "TypeScript"),
                 "status": str(module_item.get("status") or "PUBLISHED"),
                 "downloadCount": int(dl_count),
+                "createdAt": to_iso(created_at),
+                "updatedAt": to_iso(updated_at),
                 "category": category_obj,
                 "tags": tags,
                 "currentVersion": current_version_with_files,
                 "documentation": doc,
                 "versions": versions,
                 "relatedModules": related_modules,
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================================
+# Optional: DELETE /api/modules/:slug
+# ============================================================================
+@router.delete("/{slug}")
+def delete_module(slug: str):
+    """
+    Delete a module by slug (cascades to versions, files, and tags).
+    """
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, slug FROM modules WHERE slug = %s LIMIT 1", (slug,))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Module with slug '{slug}' not found"
+                    )
+                module_id = str(row[0] if isinstance(row, (list, tuple)) else row["id"])
+                cur.execute("DELETE FROM modules WHERE id = %s", (module_id,))
+
+        return {
+            "success": True,
+            "data": {
+                "id": module_id,
+                "slug": slug,
+                "deleted": True,
             }
         }
     except HTTPException:

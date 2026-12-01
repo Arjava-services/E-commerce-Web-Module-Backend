@@ -121,6 +121,8 @@ def test_3_get_module_detail(client):
     assert detail["name"] == "Custom Cart Drawer"
     assert detail["framework"] == "React"
     assert detail["language"] == "TypeScript"
+    assert isinstance(detail.get("createdAt"), str) and "T" in detail["createdAt"]
+    assert isinstance(detail.get("updatedAt"), str) and "T" in detail["updatedAt"]
     assert "category" in detail
     assert "tags" in detail
     assert len(detail["tags"]) == 3
@@ -196,3 +198,17 @@ def test_8_get_featured(client):
         assert "downloadCount" in f
         assert "category" in f
         assert "tags" in f
+
+# -----------------------------------------------------------------------------
+# 9. DELETE /api/modules/:slug
+# -----------------------------------------------------------------------------
+def test_9_delete_module(client):
+    del_res = client.delete(f"/api/modules/{test_module_slug}")
+    assert del_res.status_code == 200
+    body = del_res.json()
+    assert body["success"] is True
+    assert body["data"]["slug"] == test_module_slug
+    assert body["data"]["deleted"] is True
+
+    get_res = client.get(f"/api/modules/{test_module_slug}")
+    assert get_res.status_code == 404
