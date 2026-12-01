@@ -6,7 +6,7 @@ import zipfile
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from app.database import get_db, get_cursor, is_mysql
-from app.schemas import ModuleUploadPayload
+from app.schemas import ModuleUploadPayload, ModuleUpdatePayload
 
 router = APIRouter(prefix="/modules", tags=["Modules"])
 
@@ -991,6 +991,103 @@ def get_module_detail(slug: str):
                 "documentation": doc,
                 "versions": versions,
                 "relatedModules": related_modules,
+            }
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ============================================================================
+# PUT /api/modules/:slug — Update Module & Source Files
+# ============================================================================
+@router.put("/{slug}")
+def update_module(slug: str, payload: ModuleUpdatePayload):
+    """
+    Update an existing module's metadata and/or replace the files on its latest version.
+    """
+    try:
+        with get_db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, slug, name FROM modules WHERE slug = %s LIMIT 1", (slug,))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Module with slug '{slug}' not found"
+                    )
+                module_id = str(row[0] if isinstance(row, (list, tuple)) else row["id"])
+                current_name = str(row[2] if isinstance(row, (list, tuple)) else row["name"])
+
+                updates = []
+                values = []
+                if payload.name is not None:
+                    updates.append("name = %s")
+                    values.append(payload.name)
+                if payload.shortDescription is not None:
+                    updates.append(f'{q("shortDescription")} = %s')
+                    values.append(payload.shortDescription)
+                if payload.description is not None:
+                    updates.append("description = %s")
+                    values.append(payload.description)
+                if payload.framework is not None:
+                    updates.append("framework = %s")
+                    values.append(payload.framework)
+                if payload.language is not None:
+                    updates.append("language = %s")
+                    values.append(payload.language)
+
+                updates.append(f'{q("updatedAt")} = CURRENT_TIMESTAMP')
+                values.append(module_id)
+
+                cur.execute(
+                    f"UPDATE modules SET {', '.join(updates)} WHERE id = %s",
+                    values
+                )
+
+                if payload.files is not None:
+                    cur.execute(
+                        f'SELECT id FROM module_versions WHERE {q("moduleId")} = %s ORDER BY {q("isLatest")} DESC, {q("createdAt")} DESC LIMIT 1',
+                        (module_id,)
+                    )
+                    ver_row = cur.fetchone()
+                    if not ver_row:
+                        cur.execute(
+                            f'INSERT INTO module_versions (id, {q("moduleId")}, version, changelog, {q("isLatest")}, status, {q("updatedAt")}) VALUES ({gen_uuid_sql()}, %s, %s, %s, TRUE, %s, CURRENT_TIMESTAMP)',
+                            (module_id, "1.0.0", "Release 1.0.0", "PUBLISHED")
+                        )
+                        cur.execute(
+                            f'SELECT id FROM module_versions WHERE {q("moduleId")} = %s AND version = %s LIMIT 1',
+                            (module_id, "1.0.0")
+                        )
+                        ver_row = cur.fetchone()
+
+                    version_id = str(ver_row[0] if isinstance(ver_row, (list, tuple)) else ver_row["id"])
+                    cur.execute(f'DELETE FROM module_files WHERE {q("moduleVersionId")} = %s', (version_id,))
+
+                    insert_file_sql = f"""
+                        INSERT INTO module_files (
+                            id, {q("moduleVersionId")}, {q("filePath")}, {q("fileName")}, language, content, {q("isEntry")}
+                        )
+                        VALUES ({gen_uuid_sql()}, %s, %s, %s, %s, %s, %s)
+                    """
+                    for f in payload.files:
+                        cur.execute(insert_file_sql, (
+                            version_id,
+                            f.filePath or f.fileName,
+                            f.fileName,
+                            f.language or "typescript",
+                            f.content or "",
+                            bool(f.isEntry),
+                        ))
+
+        return {
+            "success": True,
+            "data": {
+                "id": module_id,
+                "slug": slug,
+                "name": payload.name if payload.name is not None else current_name,
             }
         }
     except HTTPException:

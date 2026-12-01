@@ -109,6 +109,15 @@ class ModuleUploadPayload(BaseModel):
     apiReference: Optional[str] = None
     integrationExample: Optional[str] = None
 
+# Update Request Payload
+class ModuleUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    shortDescription: Optional[str] = None
+    description: Optional[str] = None
+    framework: Optional[str] = None
+    language: Optional[str] = None
+    files: Optional[List[ModuleFileItem]] = None
+
 # Upload Response Data
 class CreatedModuleResponse(BaseModel):
     id: str

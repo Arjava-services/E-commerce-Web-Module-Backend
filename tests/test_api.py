@@ -200,9 +200,38 @@ def test_8_get_featured(client):
         assert "tags" in f
 
 # -----------------------------------------------------------------------------
-# 9. DELETE /api/modules/:slug
+# 9. PUT /api/modules/:slug
 # -----------------------------------------------------------------------------
-def test_9_delete_module(client):
+def test_9_update_module(client):
+    update_payload = {
+        "name": "Updated Cart Drawer",
+        "shortDescription": "Updated summary description",
+        "files": [
+            {
+                "fileName": "UpdatedDrawer.tsx",
+                "filePath": "src/UpdatedDrawer.tsx",
+                "content": "export function UpdatedDrawer() { return <div>Updated</div>; }",
+                "language": "typescript",
+                "isEntry": True
+            }
+        ]
+    }
+    res = client.put(f"/api/modules/{test_module_slug}", json=update_payload)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["success"] is True
+    assert body["data"]["slug"] == test_module_slug
+    assert body["data"]["name"] == "Updated Cart Drawer"
+
+    detail = client.get(f"/api/modules/{test_module_slug}").json()["data"]
+    assert detail["name"] == "Updated Cart Drawer"
+    assert len(detail["currentVersion"]["files"]) == 1
+    assert detail["currentVersion"]["files"][0]["fileName"] == "UpdatedDrawer.tsx"
+
+# -----------------------------------------------------------------------------
+# 10. DELETE /api/modules/:slug
+# -----------------------------------------------------------------------------
+def test_10_delete_module(client):
     del_res = client.delete(f"/api/modules/{test_module_slug}")
     assert del_res.status_code == 200
     body = del_res.json()
